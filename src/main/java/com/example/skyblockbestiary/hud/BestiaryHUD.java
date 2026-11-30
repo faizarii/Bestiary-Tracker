@@ -44,7 +44,7 @@ public final class BestiaryHUD {
             Identifier.fromNamespaceAndPath("skyblock-bestiary-tracker", "tracker"),
             (graphics, tickCounter) -> {
                 Minecraft minecraft = Minecraft.getInstance();
-                if (SCANNER.isHudEnabled() && minecraft.screen == null) {
+                if (SCANNER.isHudEnabled() && minecraft.gui.screen() == null) {
                     clampHudPosition(graphics.guiWidth(), graphics.guiHeight());
                     renderPanel(graphics, SCANNER.hudX(), SCANNER.hudY(), false, panelHeight(false));
                 }
@@ -95,7 +95,7 @@ public final class BestiaryHUD {
                             // afterExtract runs after Minecraft's deferred tooltip pass.
                             graphics.nextStratum();
                             graphics.tooltip(minecraft.font, List.of(ClientTooltipComponent.create(hint.getVisualOrderText())),
-                                mouseX, mouseY, DefaultTooltipPositioner.INSTANCE, null);
+                                mouseX, mouseY, DefaultTooltipPositioner.INSTANCE, null, false);
                         }
                     }
                 }
@@ -207,7 +207,7 @@ public final class BestiaryHUD {
     private static void renderPanel(GuiGraphicsExtractor graphics, int x, int y, boolean controls, int explicitHeight) {
         Font font = Minecraft.getInstance().font;
         int height = explicitHeight > 0 ? explicitHeight : panelHeight(controls);
-        graphics.text(font, !controls && Minecraft.getInstance().screen != null ? "Bestiary HUD (drag)" : "Bestiary",
+        graphics.text(font, !controls && Minecraft.getInstance().gui.screen() != null ? "Bestiary HUD (drag)" : "Bestiary",
             x + 5, y + 2, 0xFFFFFF55, true);
 
         int unlocked = SCANNER.unlockedCount();

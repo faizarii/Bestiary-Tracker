@@ -17,7 +17,7 @@ public final class BestiaryIconCheck {
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
         net.minecraft.core.registries.BuiltInRegistries.DATA_COMPONENT_INITIALIZERS
-            .build(net.minecraft.data.registries.VanillaRegistries.createLookup())
+            .build(net.minecraft.data.registries.VanillaRegistries.createWorldLookup())
             .forEach(net.minecraft.core.component.DataComponentInitializers.PendingComponents::apply);
         BestiaryScannerCheck.run();
         Gson gson = new Gson();
