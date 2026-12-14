@@ -62,24 +62,18 @@ public final class BestiaryHUD {
                 }
             });
             ScreenEvents.afterExtract(screen).register((ignored, graphics, mouseX, mouseY, tickDelta) -> {
-                if (!SCANNER.isBestiaryMenu(menu, screen.getTitle().getString())) {
-                    if (SCANNER.isHudEnabled()) {
-                        clampHudPosition(screen.width, screen.height);
-                        renderPanel(graphics, SCANNER.hudX(), SCANNER.hudY(), false, panelHeight(false));
-                    }
-                    return;
-                }
+                boolean bestiaryMenu = SCANNER.isBestiaryMenu(menu, screen.getTitle().getString());
+                boolean showHud = showHudInMenu(containerScreen, bestiaryMenu);
+                if (showHud) renderPanel(graphics, SCANNER.hudX(), SCANNER.hudY(), false, panelHeight(false));
+                if (!bestiaryMenu) return;
+
                 float scale = sideScale(containerScreen);
                 graphics.pose().pushMatrix();
                 graphics.pose().translate(sideX(containerScreen), containerScreen.topPos);
                 graphics.pose().scale(scale, scale);
                 renderPanel(graphics, 0, 0, true, (int) (inventoryHeight(menu) / scale));
                 graphics.pose().popMatrix();
-                if (SCANNER.isHudEnabled()) {
-                    clampHudPosition(screen.width, screen.height);
-                    renderPanel(graphics, SCANNER.hudX(), SCANNER.hudY(), false, panelHeight(false));
-                }
-                if (!dragging && !(SCANNER.isHudEnabled()
+                if (!dragging && !(showHud
                     && inside(mouseX, mouseY, SCANNER.hudX(), SCANNER.hudY(), PANEL_WIDTH, panelHeight(false)))) {
                     double localX = (mouseX - sideX(containerScreen)) / scale;
                     double localY = (mouseY - containerScreen.topPos) / scale;
@@ -107,8 +101,8 @@ public final class BestiaryHUD {
 
             ScreenMouseEvents.allowMouseClick(screen).register((ignored, event) -> {
                 if (event.button() != 0) return true;
-                if (SCANNER.isHudEnabled()) {
-                    clampHudPosition(screen.width, screen.height);
+                boolean bestiaryMenu = SCANNER.isBestiaryMenu(menu, screen.getTitle().getString());
+                if (showHudInMenu(containerScreen, bestiaryMenu)) {
                     if (inside(event.x(), event.y(), SCANNER.hudX(), SCANNER.hudY(), PANEL_WIDTH, TITLE_HEIGHT)) {
                         dragging = true;
                         dragOffsetX = (int) event.x() - SCANNER.hudX();
@@ -117,7 +111,7 @@ public final class BestiaryHUD {
                     }
                     if (inside(event.x(), event.y(), SCANNER.hudX(), SCANNER.hudY(), PANEL_WIDTH, panelHeight(false))) return false;
                 }
-                if (!SCANNER.isBestiaryMenu(menu, screen.getTitle().getString())) return true;
+                if (!bestiaryMenu) return true;
                 float scale = sideScale(containerScreen);
                 double mouseX = (event.x() - sideX(containerScreen)) / scale;
                 double mouseY = (event.y() - containerScreen.topPos) / scale;
@@ -202,6 +196,19 @@ public final class BestiaryHUD {
     private static void clampHudPosition(int width, int height) {
         SCANNER.setHudPosition(Math.min(SCANNER.hudX(), Math.max(0, width - PANEL_WIDTH)),
             Math.min(SCANNER.hudY(), Math.max(0, height - panelHeight(false))));
+    }
+
+    private static boolean showHudInMenu(ContainerScreen screen, boolean bestiaryMenu) {
+        if (!SCANNER.isHudEnabled()) return false;
+        clampHudPosition(screen.width, screen.height);
+        if (!bestiaryMenu || dragging) return true;
+
+        // An overlapping HUD must yield both rendering and input to the sidebar.
+        boolean overlapsSidebar = SCANNER.hudX() < screen.leftPos - 8
+            && SCANNER.hudX() + PANEL_WIDTH > sideX(screen)
+            && SCANNER.hudY() < screen.topPos + inventoryHeight(screen.getMenu())
+            && SCANNER.hudY() + panelHeight(false) > screen.topPos;
+        return !overlapsSidebar;
     }
 
     private static void renderPanel(GuiGraphicsExtractor graphics, int x, int y, boolean controls, int explicitHeight) {
