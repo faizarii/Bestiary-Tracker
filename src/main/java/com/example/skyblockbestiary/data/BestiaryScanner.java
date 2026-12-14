@@ -27,10 +27,12 @@ import java.util.regex.Pattern;
 public final class BestiaryScanner {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Type DATA_TYPE = new TypeToken<Data>() {}.getType();
+    private static final Pattern PAGE_PREFIX = Pattern.compile("^\\(\\d+/\\d+\\)\\s+");
     private static final Pattern PAGE_SUFFIX = Pattern.compile("(?i)\\s*\\((?:page\\s+)?\\d+(?:\\s*/\\s*\\d+)?\\)\\s*$");
     private static final Pattern NAME_PATTERN = Pattern.compile("^(.+?)(?: ([IVXLCDM]+|\\d+))?$");
-    private static final Pattern KILLS_PATTERN = Pattern.compile("Kills: ([0-9,.]+)");
+    private static final Pattern KILLS_PATTERN = Pattern.compile("Kills: ([0-9][0-9,.]*)");
     private static final Pattern PROGRESS_PATTERN = Pattern.compile("([0-9kKmMbB,.]+)/([0-9kKmMbB,.]+)$");
+    private static final Pattern NAME_DECORATION = Pattern.compile("^[^\\p{L}\\p{N}]+");
 
     private final Map<String, ItemStack> icons = new LinkedHashMap<>();
     private final BestiaryTierMessages tierMessages = new BestiaryTierMessages();
@@ -46,13 +48,20 @@ public final class BestiaryScanner {
     }
 
     public boolean isBestiaryMenu(ChestMenu menu, String title) {
-        if (title.equals("Bestiary") || title.contains("Bestiary ➜") || title.equals("Search Results")) return true;
+        String menuTitle = PAGE_PREFIX.matcher(title.trim()).replaceFirst("");
+        if (menuTitle.equals("Bestiary") || menuTitle.startsWith("Bestiary ➜")) return true;
+        boolean searchResults = menuTitle.equals("Search Results");
+        if (!searchResults && !menuTitle.contains(" ➜ ")) return false;
+
+        // Nested category pages can have a family summary instead of trackable mobs.
+        if (!searchResults) {
+            ItemLore header = menu.getSlot(4).getItem().get(DataComponents.LORE);
+            if (header != null && header.lines().stream().map(line -> line.getString().trim())
+                .anyMatch(line -> line.startsWith("Families Found") || line.startsWith("Families Completed"))) return true;
+        }
         int containerSlots = menu.getRowCount() * 9;
         for (int i = 0; i < containerSlots; i++) {
-            ItemLore lore = menu.getSlot(i).getItem().get(DataComponents.LORE);
-            if (lore == null) continue;
-            List<String> lines = lore.lines().stream().map(component -> component.getString()).toList();
-            if (lines.stream().anyMatch(line -> line.contains("Families Found") || line.contains("Progress to Tier"))) return true;
+            if (parseMob(menu.getSlot(i).getItem(), menuTitle) != null) return true;
         }
         return false;
     }
@@ -224,9 +233,20 @@ public final class BestiaryScanner {
             if (data.mobs == null) data.mobs = new LinkedHashMap<>();
             if (data.icons == null) data.icons = new LinkedHashMap<>();
             if (data.confirmedTiers == null) data.confirmedTiers = new LinkedHashMap<>();
+            List<String> nonBestiaryKeys = data.mobs.entrySet().stream()
+                .filter(entry -> isSavedNonBestiaryEntry(entry.getValue()))
+                .map(Map.Entry::getKey).toList();
+            if (!nonBestiaryKeys.isEmpty()) {
+                backUpSave(".before-non-bestiary-cleanup.bak");
+                for (String key : nonBestiaryKeys) {
+                    data.mobs.remove(key);
+                    data.icons.remove(key);
+                    data.confirmedTiers.remove(key);
+                }
+                migrated = true;
+            }
             if (data.mobs.values().stream().anyMatch(mob -> !familyKey(mob.name(), mob.maxNeeded()).equals(mob.key()))) {
-                Path backup = dataFile.resolveSibling(dataFile.getFileName() + ".before-family-keys.bak");
-                if (!Files.exists(backup)) Files.copy(dataFile, backup);
+                backUpSave(".before-family-keys.bak");
             }
             for (MobEntry old : List.copyOf(data.mobs.values())) {
                 String key = familyKey(old.name(), old.maxNeeded());
@@ -254,6 +274,20 @@ public final class BestiaryScanner {
             return;
         }
         if (migrated) save();
+    }
+
+    private void backUpSave(String suffix) throws IOException {
+        Path backup = dataFile.resolveSibling(dataFile.getFileName() + suffix);
+        if (!Files.exists(backup)) Files.copy(dataFile, backup);
+    }
+
+    private static boolean isSavedNonBestiaryEntry(MobEntry mob) {
+        String category = mob.category() == null ? "" : normalizeCategory(mob.category());
+        category = PAGE_PREFIX.matcher(category).replaceFirst("");
+        if (category.equals("Crafted Minions") || category.equals("Dragon Essence Shop")) return true;
+        String name = NAME_DECORATION.matcher(mob.name()).replaceFirst("");
+        return name.equals("Infused Dragon") || name.equals("Chili Pepper Collection")
+            || name.endsWith(" Minion") && !name.equals(mob.name());
     }
 
     private static String normalizeCategory(String title) {
@@ -329,17 +363,22 @@ public final class BestiaryScanner {
         if (lore == null) return null;
 
         List<String> lines = lore.lines().stream().map(component -> component.getString().trim()).toList();
-        long kills = 0;
+        long kills = -1;
+        for (String line : lines) {
+            Matcher matcher = KILLS_PATTERN.matcher(line);
+            if (matcher.matches()) {
+                kills = parseNumber(matcher.group(1));
+                break;
+            }
+        }
+        if (kills < 0) return null;
+
         long nextCurrent = 0;
         long nextNeeded = 0;
         long maxNeeded = 0;
 
         for (int i = 0; i < lines.size(); i++) {
-            String line = lines.get(i);
-            Matcher killsMatcher = KILLS_PATTERN.matcher(line);
-            if (killsMatcher.find()) kills = parseNumber(killsMatcher.group(1));
-
-            Matcher progressMatcher = PROGRESS_PATTERN.matcher(line);
+            Matcher progressMatcher = PROGRESS_PATTERN.matcher(lines.get(i));
             if (!progressMatcher.find() || i == 0) continue;
             String previous = lines.get(i - 1);
             if (previous.startsWith("Progress to Tier")) {

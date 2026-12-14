@@ -19,6 +19,8 @@ final class BestiaryScannerCheck {
         try {
             checkBrowsing(directory.resolve("browsing.json"));
             checkHiddenProgress(directory.resolve("hidden.json"));
+            checkUnrelatedMenus(directory.resolve("unrelated.json"));
+            checkSavedFalseEntries(directory.resolve("false-entries.json"));
             Files.writeString(file, """
                 {"mobs": {
                   "Fishing (1/2)/Beehemoth": {"key":"Fishing (1/2)/Beehemoth","name":"Beehemoth",
@@ -83,6 +85,9 @@ final class BestiaryScannerCheck {
         } finally {
             Files.deleteIfExists(directory.resolve("browsing.json"));
             Files.deleteIfExists(directory.resolve("hidden.json"));
+            Files.deleteIfExists(directory.resolve("unrelated.json"));
+            Files.deleteIfExists(directory.resolve("false-entries.json"));
+            Files.deleteIfExists(directory.resolve("false-entries.json.before-non-bestiary-cleanup.bak"));
             Files.deleteIfExists(directory.resolve("progress.json.before-family-keys.bak"));
             Files.deleteIfExists(file);
             Files.deleteIfExists(directory);
@@ -148,6 +153,62 @@ final class BestiaryScannerCheck {
         menu.getContainer().setItem(10, hidden);
         scanner.scan(menu, "(1/2) Search Results");
         assert scanner.ranked().getFirst().equals(mob) : "Hidden stale data must not erase the known cap or progress";
+    }
+
+    private static void checkUnrelatedMenus(java.nio.file.Path file) {
+        var scanner = new BestiaryScanner(file);
+        var menu = ChestMenu.sixRows(0, new Inventory(null, null));
+        var unrelated = new ItemStack(Items.PLAYER_HEAD);
+        unrelated.set(DataComponents.CUSTOM_NAME, Component.literal("✖ Chili Pepper Collection"));
+        unrelated.set(DataComponents.LORE, new ItemLore(List.of(
+            Component.literal("Progress to Tier II"), Component.literal("0/9"),
+            Component.literal("Overall Progress"), Component.literal("0/100"))));
+        menu.getContainer().setItem(10, unrelated);
+        for (String title : List.of("(1/2) Crafted Minions", "Dragon Essence Shop", "Collections ➜ Chili Pepper", "Search Results")) {
+            assert !scanner.isBestiaryMenu(menu, title) : title + " must not show the sidebar";
+            assert !scanner.scan(menu, title) : title + " must not be scanned";
+        }
+        assert !Files.exists(file);
+
+        menu.getContainer().setItem(11, mobItem("Scarecrow I", 0, 0, 10));
+        assert scanner.scan(menu, "(1/2) Fishing ➜ Spooky") : "Nested Bestiary pages must still scan";
+        assert scanner.ranked().size() == 1 && scanner.ranked().getFirst().name().equals("Scarecrow")
+            : "Only an entry with actual kill lore should be recorded, including zero kills";
+
+        menu.getContainer().clearContent();
+        var header = new ItemStack(Items.PAPER);
+        header.set(DataComponents.LORE, new ItemLore(List.of(Component.literal("Families Found"), Component.literal("1/2"))));
+        menu.getContainer().setItem(4, header);
+        assert scanner.isBestiaryMenu(menu, "Fishing ➜ Spooky") : "Nested family summaries must still be recognized";
+    }
+
+    private static void checkSavedFalseEntries(java.nio.file.Path file) throws IOException {
+        String original = """
+            {"mobs":{
+              "✖ Copper Minion/0":{"key":"✖ Copper Minion/0","name":"✖ Copper Minion","category":"Crafted Minions","nextNeeded":1},
+              "✖ Salmon Minion/0":{"key":"✖ Salmon Minion/0","name":"✖ Salmon Minion","category":"Fishing","nextNeeded":1},
+              "✖ Infused Dragon/0":{"key":"✖ Infused Dragon/0","name":"✖ Infused Dragon","category":"Dragon","nextCurrent":2,"nextNeeded":5},
+              "✖ Chili Pepper Collection/0":{"key":"✖ Chili Pepper Collection/0","name":"✖ Chili Pepper Collection","category":"Chili Pepper","nextNeeded":9},
+              "Hewer/100":{"key":"Hewer/100","name":"Hewer","category":"Galatea","kills":2,"nextCurrent":2,"nextNeeded":10,"maxNeeded":100,"tier":1}},
+             "icons":{"✖ Copper Minion/0":{"item":"minecraft:player_head"},"Hewer/100":{"item":"minecraft:dragon_egg"}},
+             "confirmedTiers":{"✖ Copper Minion/0":1,"Hewer/100":2},"hudEnabled":true,"hudX":30}
+            """;
+        Files.writeString(file, original);
+
+        var scanner = new BestiaryScanner(file);
+        scanner.load();
+        assert scanner.ranked().size() == 1 : "Cached false entries must disappear without a rescan";
+        var mob = scanner.ranked().getFirst();
+        assert mob.name().equals("Hewer") && mob.kills() == 2 && scanner.confirmedTier(mob) == 2;
+        assert scanner.icon(mob).is(Items.DRAGON_EGG) && scanner.isHudEnabled() && scanner.hudX() == 30;
+        String cleaned = Files.readString(file);
+        assert !cleaned.contains("Copper Minion") && !cleaned.contains("Salmon Minion")
+            && !cleaned.contains("Infused Dragon") && !cleaned.contains("Chili Pepper Collection");
+        var backup = file.resolveSibling("false-entries.json.before-non-bestiary-cleanup.bak");
+        assert Files.readString(backup).equals(original);
+        scanner.load();
+        assert Files.readString(file).equals(cleaned) && Files.readString(backup).equals(original)
+            : "Cleanup must persist and leave the backup intact on reload";
     }
 
     private static ItemStack mobItem(String name, long kills, long current, long needed) {
