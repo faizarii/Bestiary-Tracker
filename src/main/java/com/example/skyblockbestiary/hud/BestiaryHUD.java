@@ -1,6 +1,7 @@
 package com.example.skyblockbestiary.hud;
 
 import com.example.skyblockbestiary.data.BestiaryScanner;
+import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
@@ -100,7 +101,7 @@ public final class BestiaryHUD {
             });
 
             ScreenMouseEvents.allowMouseClick(screen).register((ignored, event) -> {
-                if (event.button() != 0) return true;
+                if (event.button() != InputConstants.MOUSE_BUTTON_LEFT) return true;
                 boolean bestiaryMenu = SCANNER.isBestiaryMenu(menu, screen.getTitle().getString());
                 if (showHudInMenu(containerScreen, bestiaryMenu)) {
                     if (inside(event.x(), event.y(), SCANNER.hudX(), SCANNER.hudY(), PANEL_WIDTH, TITLE_HEIGHT)) {
