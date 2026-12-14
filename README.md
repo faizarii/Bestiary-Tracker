@@ -25,7 +25,7 @@ A client-side Fabric mod for Hypixel SkyBlock that shows which Bestiary mobs nee
 ## Installation
 
 1. Install Fabric Loader for Minecraft Java 26.3.
-2. Download the mod JAR from [Bestiary Tracker 0.1.2](https://github.com/faizarii/Bestiary-Tracker/releases/tag/v0.1.2).
+2. Download the mod JAR from [the latest Bestiary Tracker release](https://github.com/faizarii/Bestiary-Tracker/releases/latest).
 3. Put the mod JAR and Fabric API for 26.3 in your instance’s `mods` folder. If you’re upgrading, replace the previous mod JAR and leave your `config` folder in place to keep your saved progress.
 
 Still playing Minecraft Java 26.1.2? Use [Bestiary Tracker 0.1.1](https://github.com/faizarii/Bestiary-Tracker/releases/tag/v0.1.1).
